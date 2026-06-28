@@ -65,13 +65,13 @@ public class TokenTrackingService {
         TokenUsage tokenUsage = TokenUsage.from(inputTokens, outputTokens,
                 NOVA_LITE_INPUT_RATE, NOVA_LITE_OUTPUT_RATE);
 
-        log.info("Model={}, Input={}tokens, Output={}tokens, Cost=${}",
-                modelId, inputTokens, outputTokens,
-                String.format("%.6f", tokenUsage.estimatedCostUsd()));
+        log.info("Model={}, Input={}tokens, Output={}tokens, Cost={}",
+                modelId, inputTokens, outputTokens, tokenUsage.estimatedCostUsd());
 
+        double rawCost = (inputTokens * NOVA_LITE_INPUT_RATE + outputTokens * NOVA_LITE_OUTPUT_RATE) / 1_000_000.0;
         meterRegistry.counter("bedrock.tokens.input",  "model", modelId).increment(inputTokens);
         meterRegistry.counter("bedrock.tokens.output", "model", modelId).increment(outputTokens);
-        meterRegistry.counter("bedrock.cost.usd",      "model", modelId).increment(tokenUsage.estimatedCostUsd());
+        meterRegistry.counter("bedrock.cost.usd",      "model", modelId).increment(rawCost);
 
         return tokenUsage;
     }
