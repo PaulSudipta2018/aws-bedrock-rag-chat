@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWS RAG Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1117;
+      color: #e1e4e8;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header .logo {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, #f90, #c7511f);
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    header h1 { font-size: 16px; font-weight: 600; color: #f0f6fc; }
+    header .subtitle { font-size: 12px; color: #8b949e; margin-top: 2px; }
+    .session-badge {
+      margin-left: auto;
+      font-size: 11px;
+      color: #8b949e;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 4px 10px;
+    }
+    .session-badge span { color: #58a6ff; font-family: monospace; }
+
+    /* ── Session bar ── */
+    #session-bar {
+      background: #161b22;
+      border-bottom: 1px solid #21262d;
+      padding: 6px 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #8b949e;
+    }
+    #session-bar .label { color: #484f58; }
+    #session-bar .sid {
+      font-family: monospace;
+      color: #58a6ff;
+      letter-spacing: 0.3px;
+    }
+    #session-bar .copy-btn {
+      background: none; border: 1px solid #30363d;
+      border-radius: 4px; color: #8b949e;
+      padding: 1px 6px; font-size: 11px;
+      cursor: pointer;
+    }
+    #session-bar .copy-btn:hover { border-color: #58a6ff; color: #58a6ff; }
+    #session-bar .new-badge {
+      color: #484f58; font-style: italic;
+    }
+
+    /* ── Chat window ── */
+    #chat-window {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: #484f58;
+    }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-state h2 { font-size: 18px; color: #8b949e; font-weight: 500; }
+    .empty-state p { font-size: 13px; margin-top: 6px; }
+
+    /* ── Message bubbles ── */
+    .message { display: flex; gap: 12px; max-width: 820px; width: 100%; }
+    .message.user { margin-left: auto; flex-direction: row-reverse; }
+    .message.assistant { margin-right: auto; }
+
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 600;
+    }
+    .message.user .avatar    { background: #1f6feb; color: #fff; }
+    .message.assistant .avatar { background: #161b22; border: 1px solid #30363d; color: #f90; }
+
+    .bubble {
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.6;
+      font-size: 14px;
+      max-width: calc(100% - 48px);
+    }
+    .message.user .bubble {
+      background: #1f6feb;
+      color: #fff;
+      border-top-right-radius: 4px;
+    }
+    .message.assistant .bubble {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-top-left-radius: 4px;
+      color: #e1e4e8;
+    }
+    .message.assistant .bubble.blocked {
+      border-color: #da3633;
+      background: #1a0a0a;
+    }
+    .blocked-banner {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 600;
+      color: #f85149;
+      margin-bottom: 8px;
+      text-transform: uppercase; letter-spacing: 0.5px;
+    }
+
+    /* ── Sources ── */
+    .sources {
+      margin-top: 10px;
+      border-top: 1px solid #30363d;
+      padding-top: 10px;
+    }
+    .sources-toggle {
+      background: none; border: none; cursor: pointer;
+      font-size: 12px; color: #58a6ff;
+      padding: 0; display: flex; align-items: center; gap: 4px;
+    }
+    .sources-toggle:hover { color: #79c0ff; }
+    .sources-list { display: none; margin-top: 8px; }
+    .sources-list.open { display: block; }
+    .source-item {
+      font-size: 12px; color: #8b949e;
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+    .source-rank {
+      display: inline-block;
+      background: #21262d;
+      color: #58a6ff;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 10px;
+      margin-bottom: 4px;
+    }
+
+    /* ── Token usage footer ── */
+    .usage-bar {
+      display: flex; gap: 12px; flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #21262d;
+    }
+    .usage-pill {
+      font-size: 11px; color: #8b949e;
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 10px;
+      padding: 2px 8px;
+    }
+    .usage-pill span { color: #3fb950; font-weight: 600; }
+
+    /* ── Typing indicator ── */
+    .typing { display: flex; gap: 4px; padding: 4px 0; }
+    .typing span {
+      width: 7px; height: 7px;
+      background: #8b949e;
+      border-radius: 50%;
+      animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-6px); opacity: 1; }
+    }
+
+    /* ── Input area ── */
+    footer {
+      background: #161b22;
+      border-top: 1px solid #30363d;
+      padding: 16px 24px;
+    }
+    .input-row {
+      display: flex; gap: 10px; align-items: flex-end;
+      max-width: 820px; margin: 0 auto;
+    }
+    #message-input {
+      flex: 1;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: #e1e4e8;
+      font-size: 14px;
+      font-family: inherit;
+      resize: none;
+      min-height: 48px;
+      max-height: 160px;
+      line-height: 1.5;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    #message-input:focus { border-color: #58a6ff; }
+    #message-input::placeholder { color: #484f58; }
+
+    #send-btn {
+      background: #238636;
+      border: none; border-radius: 10px;
+      color: #fff; cursor: pointer;
+      width: 48px; height: 48px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      transition: background 0.15s;
+      flex-shrink: 0;
+    }
+    #send-btn:hover:not(:disabled) { background: #2ea043; }
+    #send-btn:disabled { background: #21262d; cursor: not-allowed; color: #484f58; }
+
+    .hint { font-size: 11px; color: #484f58; text-align: center; margin-top: 8px; }
+
+    /* ── Stream toggle ── */
+    .stream-toggle {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 12px; color: #8b949e; cursor: pointer;
+      user-select: none;
+    }
+    .stream-toggle input { display: none; }
+    .toggle-track {
+      width: 32px; height: 18px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 9px;
+      position: relative;
+      transition: background 0.2s;
+    }
+    .toggle-thumb {
+      width: 12px; height: 12px;
+      background: #8b949e;
+      border-radius: 50%;
+      position: absolute; top: 2px; left: 2px;
+      transition: transform 0.2s, background 0.2s;
+    }
+    .stream-toggle input:checked ~ .toggle-track { background: #1a3a20; border-color: #238636; }
+    .stream-toggle input:checked ~ .toggle-track .toggle-thumb {
+      transform: translateX(14px); background: #3fb950;
+    }
+    .stream-label-on  { display: none; color: #3fb950; }
+    .stream-toggle input:checked ~ .stream-label { display: none; }
+    .stream-toggle input:checked ~ .stream-label-on { display: inline; }
+
+    /* ── Scrollbar ── */
+    #chat-window::-webkit-scrollbar { width: 6px; }
+    #chat-window::-webkit-scrollbar-track { background: transparent; }
+    #chat-window::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">☁️</div>
+  <div>
+    <h1>AWS RAG Assistant</h1>
+    <div class="subtitle">Powered by Amazon Bedrock · Knowledge Base</div>
+  </div>
+  <div class="session-badge" id="session-badge">
+    Session: <span id="session-id-display"></span>
+  </div>
+</header>
+
+<div id="session-bar">
+  <span class="label">Session ID:</span>
+  <span class="sid" id="session-bar-id"><span class="new-badge">New session — will be assigned on first message</span></span>
+  <button class="copy-btn" id="copy-btn" style="display:none" onclick="copySessionId()">Copy</button>
+</div>
+
+<div id="chat-window">
+  <div class="empty-state" id="empty-state">
+    <div class="icon">🔍</div>
+    <h2>Ask anything about AWS</h2>
+    <p>Answers are grounded in your Knowledge Base — no hallucinations.</p>
+  </div>
+</div>
+
+<footer>
+  <div class="input-row">
+    <textarea
+      id="message-input"
+      placeholder="Ask about AWS services, architecture patterns, best practices…"
+      rows="1"
+    ></textarea>
+    <button id="send-btn" title="Send (Enter)">➤</button>
+  </div>
+  <div style="display:flex;justify-content:center;align-items:center;gap:16px;margin-top:8px;">
+    <div class="hint">Enter to send · Shift+Enter for new line</div>
+    <label class="stream-toggle" title="Stream tokens as they arrive">
+      <input type="checkbox" id="stream-toggle" />
+      <div class="toggle-track"><div class="toggle-thumb"></div></div>
+      <span class="stream-label">Streaming off</span>
+      <span class="stream-label-on">Streaming on</span>
+    </label>
+  </div>
+</footer>
+
+<script>
+  const chatWindow    = document.getElementById('chat-window');
+  const emptyState    = document.getElementById('empty-state');
+  const input         = document.getElementById('message-input');
+  const sendBtn       = document.getElementById('send-btn');
+  const sessionBadge  = document.getElementById('session-badge');
+  const sessionDisp   = document.getElementById('session-id-display');
+  const sessionBarId  = document.getElementById('session-bar-id');
+  const copyBtn       = document.getElementById('copy-btn');
+  const streamToggle  = document.getElementById('stream-toggle');
+
+  let currentSessionId = null;
+
+  function copySessionId() {
+    if (!currentSessionId) return;
+    navigator.clipboard.writeText(currentSessionId).then(() => {
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => copyBtn.textContent = 'Copy', 1500);
+    });
+  }
+
+  // ── Auto-resize textarea ──────────────────────────────────────────────────
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  sendBtn.addEventListener('click', sendMessage);
+
+  // ── Dispatch to streaming or non-streaming ────────────────────────────────
+  async function sendMessage() {
+    const text = input.value.trim();
+    if (!text) return;
+
+    emptyState.style.display = 'none';
+    appendUserBubble(text);
+    input.value = '';
+    input.style.height = 'auto';
+    setLoading(true);
+
+    if (streamToggle.checked) {
+      await sendStreaming(text);
+    } else {
+      await sendBlocking(text);
+    }
+
+    setLoading(false);
+  }
+
+  // ── Non-streaming (original) ──────────────────────────────────────────────
+  async function sendBlocking(text) {
+    const typingEl = appendTypingIndicator();
+    try {
+      const body = { message: text };
+      if (currentSessionId) body.sessionId = currentSessionId;
+
+      const res  = await fetch('/api/rag/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      typingEl.remove();
+      updateSession(data.sessionId);
+      appendAssistantBubble(data);
+    } catch (err) {
+      typingEl.remove();
+      appendErrorBubble('Could not reach the server. Is the Spring Boot app running?');
+    }
+  }
+
+  // ── Streaming via fetch ReadableStream ────────────────────────────────────
+  async function sendStreaming(text) {
+    const body = { message: text };
+    if (currentSessionId) body.sessionId = currentSessionId;
+
+    // Create the bubble early so tokens can be appended as they arrive
+    const { msg, textNode, bubble } = createStreamingBubble();
+    chatWindow.appendChild(msg);
+    scrollBottom();
+
+    try {
+      const res = await fetch('/api/rag/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let   buffer  = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // SSE lines are delimited by \n\n; split and process complete events
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop(); // last part may be incomplete
+
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith('data:')) continue;
+          let event;
+          try { event = JSON.parse(line.substring(5).trim()); }
+          catch { continue; }
+
+          if (event.type === 'token') {
+            textNode.innerHTML += escHtml(event.text);
+            scrollBottom();
+
+          } else if (event.type === 'usage') {
+            appendUsageToBubble(bubble, event);
+
+          } else if (event.type === 'sources') {
+            appendSourcesToBubble(bubble, event.sources);
+
+          } else if (event.type === 'done') {
+            updateSession(event.sessionId);
+
+          } else if (event.type === 'blocked') {
+            bubble.classList.add('blocked');
+            textNode.innerHTML =
+              `<div class="blocked-banner">⛔ Blocked</div>${escHtml(event.message)}`;
+
+          } else if (event.type === 'error') {
+            bubble.classList.add('blocked');
+            textNode.innerHTML =
+              `<div class="blocked-banner">⚠ Error</div>${escHtml(event.message)}`;
+          }
+        }
+      }
+    } catch (err) {
+      bubble.classList.add('blocked');
+      textNode.innerHTML =
+        `<div class="blocked-banner">⚠ Connection Error</div>Could not reach the server.`;
+    }
+  }
+
+  // ── DOM helpers ───────────────────────────────────────────────────────────
+  function appendUserBubble(text) {
+    const msg = document.createElement('div');
+    msg.className = 'message user';
+    msg.innerHTML = `<div class="avatar">U</div><div class="bubble">${escHtml(text)}</div>`;
+    chatWindow.appendChild(msg);
+    scrollBottom();
+  }
+
+  function createStreamingBubble() {
+    const msg    = document.createElement('div');
+    msg.className = 'message assistant';
+    const bubble  = document.createElement('div');
+    bubble.className = 'bubble';
+    const textNode   = document.createElement('div');
+    bubble.appendChild(textNode);
+    msg.innerHTML = '<div class="avatar">☁</div>';
+    msg.appendChild(bubble);
+    return { msg, textNode, bubble };
+  }
+
+  function appendUsageToBubble(bubble, usage) {
+    const div = document.createElement('div');
+    div.className = 'usage-bar';
+    div.innerHTML = `
+      <div class="usage-pill">Input <span>${usage.inputTokens}</span> tokens</div>
+      <div class="usage-pill">Output <span>${usage.outputTokens}</span> tokens</div>
+      <div class="usage-pill">Cost <span>${usage.estimatedCostUsd}</span></div>`;
+    bubble.appendChild(div);
+    scrollBottom();
+  }
+
+  function appendSourcesToBubble(bubble, sources) {
+    if (!sources || !sources.length) return;
+    const items = sources.map((s, i) => `
+      <div class="source-item">
+        <div class="source-rank">#${i + 1}</div>
+        <div>${escHtml(truncate(s, 220))}</div>
+      </div>`).join('');
+    const div = document.createElement('div');
+    div.className = 'sources';
+    div.innerHTML = `
+      <button class="sources-toggle" onclick="toggleSources(this)">
+        📄 ${sources.length} source${sources.length > 1 ? 's' : ''} ▾
+      </button>
+      <div class="sources-list">${items}</div>`;
+    bubble.appendChild(div);
+    scrollBottom();
+  }
+
+  function appendAssistantBubble(data) {
+    const isBlocked = data.blocked;
+    const sources   = data.sources || [];
+    const usage     = data.tokenUsage;
+
+    const msg = document.createElement('div');
+    msg.className = 'message assistant';
+
+    let blockedBanner = isBlocked
+      ? `<div class="blocked-banner">⛔ Blocked · ${escHtml(data.blockReason || '')}</div>` : '';
+
+    let sourcesHtml = '';
+    if (!isBlocked && sources.length > 0) {
+      const items = sources.map((s, i) => `
+        <div class="source-item">
+          <div class="source-rank">#${i + 1}</div>
+          <div>${escHtml(truncate(s, 220))}</div>
+        </div>`).join('');
+      sourcesHtml = `
+        <div class="sources">
+          <button class="sources-toggle" onclick="toggleSources(this)">
+            📄 ${sources.length} source${sources.length > 1 ? 's' : ''} ▾
+          </button>
+          <div class="sources-list">${items}</div>
+        </div>`;
+    }
+
+    let usageHtml = '';
+    if (usage) {
+      usageHtml = `
+        <div class="usage-bar">
+          <div class="usage-pill">Input <span>${usage.inputTokens}</span> tokens</div>
+          <div class="usage-pill">Output <span>${usage.outputTokens}</span> tokens</div>
+          <div class="usage-pill">Cost <span>${usage.estimatedCostUsd}</span></div>
+        </div>`;
+    }
+
+    msg.innerHTML = `
+      <div class="avatar">☁</div>
+      <div class="bubble ${isBlocked ? 'blocked' : ''}">
+        ${blockedBanner}
+        <div>${escHtml(data.answer || '')}</div>
+        ${sourcesHtml}
+        ${usageHtml}
+      </div>`;
+    chatWindow.appendChild(msg);
+    scrollBottom();
+  }
+
+  function appendErrorBubble(text) {
+    const msg = document.createElement('div');
+    msg.className = 'message assistant';
+    msg.innerHTML = `
+      <div class="avatar">☁</div>
+      <div class="bubble blocked">
+        <div class="blocked-banner">⚠ Connection Error</div>
+        <div>${escHtml(text)}</div>
+      </div>`;
+    chatWindow.appendChild(msg);
+    scrollBottom();
+  }
+
+  function appendTypingIndicator() {
+    const msg = document.createElement('div');
+    msg.className = 'message assistant';
+    msg.innerHTML = `
+      <div class="avatar">☁</div>
+      <div class="bubble">
+        <div class="typing"><span></span><span></span><span></span></div>
+      </div>`;
+    chatWindow.appendChild(msg);
+    scrollBottom();
+    return msg;
+  }
+
+  function updateSession(id) {
+    if (id && !currentSessionId) {
+      currentSessionId = id;
+      // header badge
+      sessionDisp.textContent = id.substring(0, 8) + '…';
+      sessionBadge.style.display = 'flex';
+      // session bar — show full ID
+      sessionBarId.textContent = id;
+      copyBtn.style.display = 'inline-block';
+    }
+  }
+
+  function toggleSources(btn) {
+    const list = btn.nextElementSibling;
+    list.classList.toggle('open');
+    btn.textContent = list.classList.contains('open')
+      ? btn.textContent.replace('▾', '▴')
+      : btn.textContent.replace('▴', '▾');
+  }
+
+  function setLoading(on) {
+    sendBtn.disabled = on;
+    input.disabled   = on;
+  }
+
+  function scrollBottom() { chatWindow.scrollTop = chatWindow.scrollHeight; }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+      .replace(/\n/g, '<br>');
+  }
+
+  function truncate(str, max) {
+    return str.length > max ? str.substring(0, max) + '…' : str;
+  }
+</script>
+</body>
+</html>
